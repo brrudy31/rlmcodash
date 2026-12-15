@@ -69,12 +69,22 @@ async function resolveDynamic(
     }
 
     case 'hot_leads_pending': {
+      const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
       const { rows } = await db.execute({
         sql: `SELECT COUNT(*) as n FROM open_house_signins s
               JOIN open_houses oh ON oh.id = s.open_house_id
               WHERE oh.user_id = ? AND s.lead_score >= 4
-              AND s.created_at >= ?`,
-        args: [userId, new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()],
+              AND s.created_at >= ?
+              AND NOT EXISTS (
+                SELECT 1 FROM clients c
+                WHERE c.user_id = oh.user_id
+                  AND c.contact_count > 0
+                  AND (
+                    (s.email IS NOT NULL AND c.email = s.email)
+                    OR (s.phone IS NOT NULL AND c.phone = s.phone)
+                  )
+              )`,
+        args: [userId, cutoff],
       });
       const n = Number((rows[0] as any)?.n ?? 0);
       return { count: n, label: `${n} hot lead${n !== 1 ? 's' : ''} to follow up`, link: '/dashboard/clients' };

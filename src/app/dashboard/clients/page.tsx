@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { Plus, Pencil, Trash2, UserX, Search, Home, ChevronDown, ChevronUp, Phone, MessageSquare, CheckCircle, Home as HomeIcon, UserCheck, UserMinus, Star } from 'lucide-react';
 import Modal from '@/components/Modal';
+import { followUpStatus, timelineRank } from '@/lib/follow-up';
+import { phoneKey } from '@/lib/phone';
 
 const STATUS_OPTIONS = [
   { value: '', label: 'No Status', color: 'text-navy-400' },
@@ -87,22 +89,11 @@ interface OpenHouse {
 const SOURCES = ['All', 'Open House', 'Team Referral', 'Other', 'Analytics'] as const;
 type SourceFilter = (typeof SOURCES)[number];
 
-const FOLLOWUP_DAYS: Record<number, number> = { 5: 1, 4: 3, 3: 7, 2: 14 };
-
 function getFollowUpStatus(c: Contact): { label: string; color: string } | null {
-  if (!c.lead_stars || c.lead_stars < 2) return null;
-  if (c.status === 'lost' || c.status === 'converted_buyer' || c.status === 'converted_seller') return null;
-  const interval = FOLLOWUP_DAYS[c.lead_stars] ?? 14;
-  if (!c.last_contacted_at || c.contact_count === 0) {
-    return { label: 'Never contacted — reach out now', color: 'text-red-400' };
-  }
-  const dueDate = new Date(new Date(c.last_contacted_at).getTime() + interval * 86400000);
-  const daysUntil = Math.floor((dueDate.getTime() - Date.now()) / 86400000);
-  if (daysUntil < 0) return { label: `Overdue ${Math.abs(daysUntil)}d`, color: 'text-red-400' };
-  if (daysUntil === 0) return { label: 'Follow up today', color: 'text-orange-400' };
-  if (daysUntil === 1) return { label: 'Follow up tomorrow', color: 'text-orange-400' };
-  if (daysUntil <= 5) return { label: `Follow up in ${daysUntil}d`, color: 'text-yellow-400' };
-  return null;
+  const status = followUpStatus(c);
+  if (!status) return null;
+  const color = status.tone === 'now' ? 'text-red-400' : status.tone === 'soon' ? 'text-orange-400' : 'text-yellow-400';
+  return { label: status.label, color };
 }
 
 const empty = { name: '', email: '', phone: '', open_house_id: '' };
@@ -232,7 +223,21 @@ export default function ContactsPage() {
 
   const fromOpenHouse = filtered.filter((c) => c.source === 'Open House');
   const represented = fromOpenHouse.filter((c) => c.working_with_agent);
-  const unrepresented = fromOpenHouse.filter((c) => !c.working_with_agent);
+  const unrepresented = fromOpenHouse.filter((c) => !c.working_with_agent)
+    .sort((a, b) => timelineRank(a.buy_timeline) - timelineRank(b.buy_timeline) || a.name.localeCompare(b.name));
+  const dueToday = activeContacts.filter((c) => {
+    const status = getFollowUpStatus(c);
+    return status && (status.color === 'text-red-400' || status.color === 'text-orange-400');
+  });
+  const duplicateGroups = (() => {
+    const map = new Map<string, Contact[]>();
+    for (const c of activeContacts) {
+      const key = phoneKey(c.phone);
+      if (!key) continue;
+      map.set(key, [...(map.get(key) ?? []), c]);
+    }
+    return [...map.values()].filter((group) => group.length > 1);
+  })();
   const manual = filtered.filter((c) => c.source !== 'Open House');
 
   function openAdd() { setForm(empty); setError(''); setModal('add'); }
@@ -349,6 +354,15 @@ export default function ContactsPage() {
               >
                 {c.working_with_agent ? <UserMinus className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
               </button>
+            )}
+            {c.phone && (
+              <a
+                href={`sms:${c.phone.replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(`Hi ${c.name.split(' ')[0]}, this is Ben with RLM&CO. Thanks for stopping by${oh ? ` ${oh.address}` : ''}.`)}`}
+                title="Text this contact"
+                className="p-1.5 text-navy-400 hover:text-gold-400 hover:bg-navy-700 rounded transition-colors"
+              >
+                <MessageSquare className="w-4 h-4" />
+              </a>
             )}
             <button
               onClick={() => openLog(c)}
@@ -583,6 +597,34 @@ export default function ContactsPage() {
         </div>
       ) : (
         <div className="space-y-6">
+          {duplicateGroups.length > 0 && (
+            <div className="bg-navy-800 border border-navy-700 rounded-xl p-4 space-y-3">
+              <p className="text-sm font-semibold text-white">Same phone number</p>
+              {duplicateGroups.map((group) => {
+                const keep = [...group].sort((a, b) => b.contact_count - a.contact_count || ((b.lead_stars ?? -1) - (a.lead_stars ?? -1)) || a.id - b.id)[0];
+                return (
+                  <div key={group.map((c) => c.id).join('-')} className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-navy-300 text-sm">{group.map((c) => c.name).join(' · ')} · {group[0].phone}</p>
+                    <button
+                      onClick={async () => {
+                        for (const other of group) {
+                          if (other.id === keep.id) continue;
+                          await fetch('/api/clients/merge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keepId: keep.id, dropId: other.id }) });
+                        }
+                        load();
+                      }}
+                      className="text-xs font-semibold bg-gold-500 text-navy-900 px-3 py-1.5 rounded-lg"
+                    >
+                      Merge into {keep.name}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {dueToday.length > 0 && sourceFilter === 'All' && (
+            <Section title="Text or call today" accent="bg-red-500/15 text-red-300" items={dueToday} emptyMsg="" />
+          )}
           {(sourceFilter === 'All' || sourceFilter === 'Open House') && (
             <>
               <Section title="Represented Buyers" accent="bg-navy-700/60 text-white" items={represented} emptyMsg="No represented buyers yet." />

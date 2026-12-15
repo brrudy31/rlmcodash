@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ensureSchema } from '@/lib/db';
 import { getUserIdFromRequest } from '@/lib/auth';
-import { cleanEmail, cleanPhone, isValidEmail } from '@/lib/contact-value';
+import { syncVisitor } from '@/lib/crm-sync';
+import { leadTier } from '@/lib/lead-score';
 
 export const runtime = 'nodejs';
 
@@ -46,70 +47,26 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const errors: string[] = [];
 
   for (const s of signins) {
-    const tags = ['Open House', `Property: ${house.address}`];
-    if (s.has_home_to_buy) tags.push('Looking To Buy');
-    if (s.has_home_to_sell) tags.push('Has Home To Sell');
-    if (!s.is_pre_approved) tags.push('Not Pre-Approved');
-    if (s.working_with_agent) { tags.push('Working With Agent'); tags.push('Represented Buyer'); }
-
-    const agentNote = s.working_with_agent
-      ? ["--- Buyer's Agent ---", s.agent_name && `Name: ${s.agent_name}`, s.agent_brokerage && `Brokerage: ${s.agent_brokerage}`, s.agent_phone && `Phone: ${s.agent_phone}`, s.agent_email && `Email: ${s.agent_email}`].filter(Boolean).join('\n')
-      : null;
-
-    const realPhone = cleanPhone(s.phone) || undefined;
-    const rawEmail = cleanEmail(s.email);
-    const realEmail = rawEmail && isValidEmail(rawEmail) ? rawEmail : undefined;
-
     try {
-      let contactId: string | null = null;
-
-      if (crm.crm_type === 'ghl' && crm.location_id) {
-        const res = await fetch('https://services.leadconnectorhq.com/contacts/', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${crm.api_key}`, 'Content-Type': 'application/json', Version: '2021-07-28' },
-          body: JSON.stringify({
-            firstName: String(s.first_name),
-            lastName: String(s.last_name),
-            ...(realPhone && { phone: realPhone }),
-            ...(realEmail && { email: realEmail }),
-            locationId: crm.location_id,
-            tags,
-            source: 'Open House Sign-In',
-            ...(agentNote && { notes: agentNote }),
-          }),
-        });
-        if (res.ok) {
-          contactId = (await res.json())?.contact?.id ?? null;
-        } else {
-          const e = await res.json().catch(() => ({}));
-          errors.push(`${s.first_name} ${s.last_name}: GHL ${res.status} - ${JSON.stringify(e)}`);
-          failed++;
-          continue;
-        }
-
-      } else if (crm.crm_type === 'followupboss') {
-        const res = await fetch('https://api.followupboss.com/v1/events', {
-          method: 'POST',
-          headers: { Authorization: `Basic ${Buffer.from(`${crm.api_key}:`).toString('base64')}`, 'Content-Type': 'application/json', 'X-System': 'RLM&CO Dashboard', 'X-System-Key': String(crm.api_key) },
-          body: JSON.stringify({
-            source: 'Open House', type: 'Registration',
-            people: [{ firstName: String(s.first_name), lastName: String(s.last_name), emails: realEmail ? [{ value: realEmail }] : [], phones: realPhone ? [{ value: realPhone }] : [], tags }],
-            ...(agentNote && { description: agentNote }),
-          }),
-        });
-        if (res.ok) contactId = (await res.json())?.id?.toString() ?? null;
-        else { const e = await res.json().catch(() => ({})); errors.push(`${s.first_name} ${s.last_name}: FUB ${res.status} - ${JSON.stringify(e)}`); failed++; continue; }
-
-      } else if (crm.crm_type === 'hubspot') {
-        const res = await fetch('https://api.hubapi.com/crm/v3/objects/contacts', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${crm.api_key}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ properties: { firstname: String(s.first_name), lastname: String(s.last_name), ...(realEmail && { email: realEmail }), ...(realPhone && { phone: realPhone }), hs_lead_status: 'NEW', lead_source: 'Open House' } }),
-        });
-        if (res.ok) contactId = (await res.json())?.id?.toString() ?? null;
-        else { const e = await res.json().catch(() => ({})); errors.push(`${s.first_name} ${s.last_name}: HubSpot ${res.status} - ${JSON.stringify(e)}`); failed++; continue; }
-      }
-
+      const contactId = await syncVisitor(crm as unknown as { crm_type: unknown; api_key: unknown; location_id: unknown }, {
+        firstName: String(s.first_name),
+        lastName: String(s.last_name),
+        phone: s.phone ? String(s.phone) : null,
+        email: s.email ? String(s.email) : null,
+        hasHomeToBuy: !!s.has_home_to_buy,
+        hasHomeToSell: !!s.has_home_to_sell,
+        isPreApproved: !!s.is_pre_approved,
+        workingWithAgent: !!s.working_with_agent,
+        agentName: s.agent_name ? String(s.agent_name) : null,
+        agentPhone: s.agent_phone ? String(s.agent_phone) : null,
+        agentEmail: s.agent_email ? String(s.agent_email) : null,
+        agentBrokerage: s.agent_brokerage ? String(s.agent_brokerage) : null,
+        leadSource: s.lead_source ? String(s.lead_source) : null,
+        buyTimeline: s.buy_timeline ? String(s.buy_timeline) : null,
+        budgetRange: s.budget_range ? String(s.budget_range) : null,
+        leadTier: leadTier(Number(s.lead_score ?? 0)),
+        propertyAddress: String(house.address),
+      });
       if (contactId) {
         await db.execute({ sql: 'UPDATE open_house_signins SET ghl_contact_id = ? WHERE id = ?', args: [contactId, Number(s.id)] });
         synced++;
