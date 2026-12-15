@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
 
   const placeholders = clientIds.map(() => '?').join(',');
   const { rows: clientRows } = await db.execute({
-    sql: `SELECT * FROM clients WHERE id IN (${placeholders}) AND opted_out_at IS NULL`,
+    sql: `SELECT * FROM clients WHERE id IN (${placeholders}) AND opted_out_at IS NULL AND email IS NOT NULL AND email NOT LIKE '%@placeholder.local'`,
     args: clientIds,
   });
   const clients = clientRows as unknown as Client[];

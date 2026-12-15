@@ -1,16 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ensureSchema } from '@/lib/db';
+import { cleanEmail, cleanPhone, isValidEmail } from '@/lib/contact-value';
+import { allowRequest, clientIp } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
+  if (!allowRequest(`signin:${clientIp(req)}`)) {
+    return NextResponse.json({ error: 'Too many sign-ins from this network. Wait a few minutes and try again.' }, { status: 429 });
+  }
+
   const body = await req.json();
   const { openHouseId, firstName, lastName, phone, email, hasHomeToBuy, hasHomeToSell, isPreApproved, workingWithAgent, agentName, agentPhone, agentEmail, agentBrokerage, leadSource, buyTimeline, budgetRange } = body;
 
   if (!openHouseId || !firstName?.trim() || !lastName?.trim()) {
     return NextResponse.json({ error: 'Name is required' }, { status: 400 });
   }
-  if (!workingWithAgent && !phone?.trim()) {
+  const signinPhone = cleanPhone(phone);
+  const signinEmail = cleanEmail(email);
+  if (typeof email === 'string' && email.trim() && !signinEmail) {
+    return NextResponse.json({ error: 'Please enter a valid email or leave it blank.' }, { status: 400 });
+  }
+  if (signinEmail && !isValidEmail(signinEmail)) {
+    return NextResponse.json({ error: 'Please enter a valid email or leave it blank.' }, { status: 400 });
+  }
+  if (!workingWithAgent && !signinPhone) {
     return NextResponse.json({ error: 'Phone number is required' }, { status: 400 });
   }
 
@@ -29,10 +43,6 @@ export async function POST(req: NextRequest) {
   if (hasHomeToBuy) leadScore += 1;
   if (hasHomeToSell) leadScore += 1;
   const leadTier = leadScore >= 4 ? 'Hot Lead' : leadScore >= 2 ? 'Warm Lead' : 'Cold Lead';
-
-  // open_house_signins has NOT NULL on phone and email — use placeholder when not provided
-  const signinPhone = phone?.trim() || (workingWithAgent ? 'N/A' : null);
-  const signinEmail = email?.trim() || `noemail_${Date.now()}@placeholder.local`;
 
   const result = await db.execute({
     sql: `INSERT INTO open_house_signins
@@ -64,8 +74,8 @@ export async function POST(req: NextRequest) {
             budget_range = COALESCE(excluded.budget_range, budget_range)`,
     args: [
       `${firstName.trim()} ${lastName.trim()}`,
-      email?.trim().toLowerCase() || `noemail_${Date.now()}@placeholder.local`,
-      phone?.trim() || null,
+      signinEmail,
+      signinPhone,
       openHouseId,
       agentName?.trim() || null,
       agentPhone?.trim() || null,
@@ -77,16 +87,6 @@ export async function POST(req: NextRequest) {
       buyTimeline?.trim() || null,
       budgetRange?.trim() || null,
     ],
-  });
-
-  // Auto-update open house represented/unrepresented counts from actual sign-in data
-  await db.execute({
-    sql: `UPDATE open_houses SET
-            represented_buyers   = (SELECT COUNT(*) FROM clients WHERE open_house_id = ? AND working_with_agent = 1),
-            unrepresented_buyers = (SELECT COUNT(*) FROM clients WHERE open_house_id = ? AND working_with_agent = 0),
-            total_attendees      = neighbors + (SELECT COUNT(*) FROM clients WHERE open_house_id = ?)
-          WHERE id = ?`,
-    args: [openHouseId, openHouseId, openHouseId, openHouseId],
   });
 
   // Push to CRM — look up settings by house owner, or fall back to first configured user
@@ -111,14 +111,15 @@ export async function POST(req: NextRequest) {
       ? ["--- Buyer's Agent ---", agentName && `Name: ${agentName}`, agentBrokerage && `Brokerage: ${agentBrokerage}`, agentPhone && `Phone: ${agentPhone}`, agentEmail && `Email: ${agentEmail}`].filter(Boolean).join('\n')
       : null;
 
-    const realEmail = email?.trim() && !email.includes('@placeholder.local') ? email.trim() : undefined;
+    const realEmail = signinEmail && isValidEmail(signinEmail) ? signinEmail : undefined;
+    const realPhone = signinPhone || undefined;
 
     try {
       if (crm.crm_type === 'ghl' && crm.location_id) {
         const res = await fetch('https://services.leadconnectorhq.com/contacts/', {
           method: 'POST',
           headers: { Authorization: `Bearer ${crm.api_key}`, 'Content-Type': 'application/json', Version: '2021-07-28' },
-          body: JSON.stringify({ firstName: firstName.trim(), lastName: lastName.trim(), phone: phone?.trim() || undefined, ...(realEmail && { email: realEmail }), locationId: crm.location_id, tags, source: 'Open House Sign-In', ...(agentNote && { notes: agentNote }) }),
+          body: JSON.stringify({ firstName: firstName.trim(), lastName: lastName.trim(), ...(realPhone && { phone: realPhone }), ...(realEmail && { email: realEmail }), locationId: crm.location_id, tags, source: 'Open House Sign-In', ...(agentNote && { notes: agentNote }) }),
         });
         if (res.ok) {
           crmContactId = (await res.json())?.contact?.id ?? null;
@@ -133,7 +134,7 @@ export async function POST(req: NextRequest) {
           headers: { Authorization: `Basic ${Buffer.from(`${crm.api_key}:`).toString('base64')}`, 'Content-Type': 'application/json', 'X-System': 'RLM&CO Dashboard', 'X-System-Key': crm.api_key as string },
           body: JSON.stringify({
             source: 'Open House', type: 'Registration',
-            people: [{ firstName: firstName.trim(), lastName: lastName.trim(), emails: realEmail ? [{ value: realEmail }] : [], phones: phone ? [{ value: phone.trim() }] : [], tags }],
+            people: [{ firstName: firstName.trim(), lastName: lastName.trim(), emails: realEmail ? [{ value: realEmail }] : [], phones: realPhone ? [{ value: realPhone }] : [], tags }],
             ...(agentNote && { description: agentNote }),
           }),
         });
@@ -144,7 +145,7 @@ export async function POST(req: NextRequest) {
         const res = await fetch('https://api.hubapi.com/crm/v3/objects/contacts', {
           method: 'POST',
           headers: { Authorization: `Bearer ${crm.api_key}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ properties: { firstname: firstName.trim(), lastname: lastName.trim(), ...(email && { email: email.trim() }), ...(phone && { phone: phone.trim() }), hs_lead_status: 'NEW', lead_source: 'Open House', ...(agentNote && { notes_last_activity: agentNote }) } }),
+          body: JSON.stringify({ properties: { firstname: firstName.trim(), lastname: lastName.trim(), ...(realEmail && { email: realEmail }), ...(realPhone && { phone: realPhone }), hs_lead_status: 'NEW', lead_source: 'Open House', ...(agentNote && { notes_last_activity: agentNote }) } }),
         });
         if (res.ok) crmContactId = (await res.json())?.id?.toString() ?? null;
         else { const e = await res.json().catch(() => ({})); crmError = `HubSpot ${res.status}: ${JSON.stringify(e)}`; }
@@ -156,7 +157,8 @@ export async function POST(req: NextRequest) {
     } catch (err) {
       crmError = String(err);
     }
+    if (crmError) console.error('Sign-in CRM sync failed', crmError);
   }
 
-  return NextResponse.json({ success: true, crmContactId, crmError, leadScore, leadTier });
+  return NextResponse.json({ success: true });
 }

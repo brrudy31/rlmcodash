@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
-import { Home, Bed, Bath, Ruler, ChevronRight } from 'lucide-react';
+import { Home, Bed, Bath, Ruler } from 'lucide-react';
 
 const CHECKBOXES = [
   { name: 'hasHomeToBuy', label: "I'm looking to buy a home" },
@@ -34,26 +34,54 @@ function formatTime(hhmm: string): string {
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${ampm}`;
 }
 
+const emptyForm = {
+  firstName: '', lastName: '', phone: '', email: '',
+  hasHomeToBuy: false, hasHomeToSell: false,
+  isPreApproved: false, workingWithAgent: false,
+  agentName: '', agentPhone: '', agentEmail: '', agentBrokerage: '',
+  leadSource: '', buyTimeline: '', budgetRange: '',
+};
+
 export default function SignInPage() {
   const { id } = useParams();
   const [house, setHouse] = useState<HouseInfo | null>(null);
-  const [step, setStep] = useState<'property' | 'form'>('property');
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [form, setForm] = useState({
-    firstName: '', lastName: '', phone: '', email: '',
-    hasHomeToBuy: false, hasHomeToSell: false,
-    isPreApproved: false, workingWithAgent: false,
-    agentName: '', agentPhone: '', agentEmail: '', agentBrokerage: '',
-    leadSource: '', buyTimeline: '', budgetRange: '',
-  });
+  const [form, setForm] = useState(emptyForm);
 
   useEffect(() => {
     fetch(`/api/open-house-info/${id}`)
       .then((r) => r.ok ? r.json() : null)
       .then(setHouse);
   }, [id]);
+
+  useEffect(() => {
+    let released = false;
+    let sentinel: { release: () => Promise<void> } | null = null;
+    const nav = navigator as Navigator & { wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> } };
+    nav.wakeLock?.request('screen').then((lock) => {
+      if (released) lock.release();
+      else sentinel = lock;
+    }).catch(() => {});
+    return () => {
+      released = true;
+      sentinel?.release();
+    };
+  }, []);
+
+  function resetForNextVisitor() {
+    setSubmitted(false);
+    setForm(emptyForm);
+    setError('');
+    window.scrollTo({ top: 0 });
+  }
+
+  useEffect(() => {
+    if (!submitted) return;
+    const timer = window.setTimeout(resetForNextVisitor, 8000);
+    return () => window.clearTimeout(timer);
+  }, [submitted]);
 
   function handleText(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) {
     setForm((p) => ({ ...p, [e.target.name]: e.target.value }));
@@ -91,49 +119,56 @@ export default function SignInPage() {
       body: JSON.stringify({ ...form, openHouseId: id, leadSource: form.leadSource, buyTimeline: form.buyTimeline, budgetRange: form.budgetRange }),
     });
     setLoading(false);
-    if (!res.ok) { setError('Something went wrong. Please try again.'); return; }
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setError(data.error || 'Something went wrong. Please try again.');
+      return;
+    }
     setSubmitted(true);
   }
 
   if (submitted) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-white text-black p-6 text-center">
-        <div className="space-y-3">
+        <div className="space-y-4 max-w-sm">
           <div className="w-16 h-16 rounded-full bg-black flex items-center justify-center mx-auto">
             <Home className="w-8 h-8 text-white" />
           </div>
           <h1 className="text-2xl font-bold">Thanks for stopping by!</h1>
           <p className="text-gray-500">You&apos;ll hear from Ben shortly. Keep an eye on your texts!</p>
+          <button
+            onClick={resetForNextVisitor}
+            className="w-full bg-black hover:bg-gray-800 text-white font-bold py-4 rounded-xl text-sm"
+          >
+            Next visitor
+          </button>
+          <p className="text-xs text-gray-400">This screen clears in a few seconds so the next person gets a blank form.</p>
         </div>
       </div>
     );
   }
 
-  const inputClass = "w-full bg-white border border-gray-300 rounded-lg px-4 py-3 text-black placeholder-gray-400 focus:outline-none focus:border-black text-sm";
-  const agentInputClass = "w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2.5 text-black placeholder-gray-400 focus:outline-none focus:border-black text-xs";
+  const inputClass = "w-full bg-white border border-gray-300 rounded-lg px-4 py-3 text-black placeholder-gray-400 focus:outline-none focus:border-black text-base";
+  const agentInputClass = "w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2.5 text-black placeholder-gray-400 focus:outline-none focus:border-black text-base";
 
-  // ── Property Info Screen ──────────────────────────────────────────────────
-  if (step === 'property') {
-    return (
-      <div className="min-h-screen bg-white text-black">
-        <div className="max-w-md mx-auto p-6">
-          {/* Header */}
-          <div className="flex items-center gap-3 mb-6">
+  return (
+    <div className="min-h-screen bg-white text-black p-6">
+      <div className="max-w-md mx-auto">
+        <div className="mb-6">
+          <div className="flex items-center gap-3 mb-3">
             <div className="w-10 h-10 rounded-lg bg-black flex items-center justify-center flex-shrink-0">
               <Home className="w-5 h-5 text-white" />
             </div>
             <div>
               <p className="text-xs text-gray-400 font-medium uppercase tracking-wide">Open House</p>
-              <h1 className="text-lg font-bold leading-tight">{house?.address || '…'}</h1>
+              <h1 className="text-lg font-bold leading-tight">{house?.address || 'Sign in'}</h1>
             </div>
           </div>
-
           {house && (
-            <>
-              {/* Date/time bar */}
-              <div className="bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 mb-5 flex items-center justify-between text-sm">
+            <div className="bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm">
+              <div className="flex items-center justify-between gap-3">
                 <span className="font-medium text-gray-700">
-                  {new Date(house.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'long', day: 'numeric' })}
+                  {new Date(house.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
                 </span>
                 {(house.start_time || house.end_time) && (
                   <span className="text-gray-500">
@@ -141,74 +176,16 @@ export default function SignInPage() {
                   </span>
                 )}
               </div>
-
-              {/* Price & stats */}
               {(house.price || house.beds || house.baths || house.sqft) && (
-                <div className="mb-5">
-                  {house.price && (
-                    <p className="text-3xl font-bold mb-3">${house.price.toLocaleString()}</p>
-                  )}
-                  <div className="flex gap-4">
-                    {house.beds && (
-                      <div className="flex items-center gap-1.5 text-gray-700 text-sm">
-                        <Bed className="w-4 h-4 text-gray-400" />
-                        <span className="font-semibold">{house.beds}</span>
-                        <span className="text-gray-400">bed{house.beds !== 1 ? 's' : ''}</span>
-                      </div>
-                    )}
-                    {house.baths && (
-                      <div className="flex items-center gap-1.5 text-gray-700 text-sm">
-                        <Bath className="w-4 h-4 text-gray-400" />
-                        <span className="font-semibold">{house.baths}</span>
-                        <span className="text-gray-400">bath{house.baths !== 1 ? 's' : ''}</span>
-                      </div>
-                    )}
-                    {house.sqft && (
-                      <div className="flex items-center gap-1.5 text-gray-700 text-sm">
-                        <Ruler className="w-4 h-4 text-gray-400" />
-                        <span className="font-semibold">{house.sqft.toLocaleString()}</span>
-                        <span className="text-gray-400">sq ft</span>
-                      </div>
-                    )}
-                  </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-gray-700">
+                  {house.price && <span className="font-bold">${house.price.toLocaleString()}</span>}
+                  {house.beds && <span className="inline-flex items-center gap-1"><Bed className="w-3.5 h-3.5 text-gray-400" />{house.beds} bd</span>}
+                  {house.baths && <span className="inline-flex items-center gap-1"><Bath className="w-3.5 h-3.5 text-gray-400" />{house.baths} ba</span>}
+                  {house.sqft && <span className="inline-flex items-center gap-1"><Ruler className="w-3.5 h-3.5 text-gray-400" />{house.sqft.toLocaleString()} sf</span>}
                 </div>
               )}
-
-              {/* Description */}
-              {house.description && (
-                <div className="mb-6">
-                  <p className="text-sm text-gray-700 leading-relaxed">{house.description}</p>
-                </div>
-              )}
-            </>
+            </div>
           )}
-
-          {/* CTA */}
-          <button
-            onClick={() => setStep('form')}
-            className="w-full bg-black hover:bg-gray-800 text-white font-bold py-4 rounded-xl text-sm transition-colors flex items-center justify-center gap-2"
-          >
-            Sign In to Get Updates
-            <ChevronRight className="w-4 h-4" />
-          </button>
-          <p className="text-xs text-center text-gray-400 mt-3">
-            Takes 30 seconds · Your info stays private
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Sign-In Form ──────────────────────────────────────────────────────────
-  return (
-    <div className="min-h-screen bg-white text-black p-6">
-      <div className="max-w-md mx-auto">
-        <div className="mb-6">
-          <button onClick={() => setStep('property')} className="text-xs text-gray-400 hover:text-black mb-4 flex items-center gap-1">
-            ← Back to property
-          </button>
-          <h1 className="text-2xl font-bold">Sign In</h1>
-          <p className="text-gray-500 text-sm mt-1">{house?.address}</p>
         </div>
 
         <div className="space-y-3">
@@ -350,7 +327,7 @@ export default function SignInPage() {
 
           <div className="border border-gray-200 rounded-lg p-4 bg-gray-50 mt-1">
             <p className="text-xs text-gray-500 leading-relaxed">
-              <span className="font-semibold text-gray-700">Privacy Notice:</span> The personal information you provide is collected solely for property follow-up and visitor log compliance. Your contact details will be shared only with the homeowner and listing agent. Your information will not be sold or used for any unrelated purpose.
+              <span className="font-semibold text-gray-700">Privacy Notice:</span> Your name and contact details go to Ben at RLM&amp;CO, the agent hosting this open house. He may text or email you to follow up about this home. Your information is not sold.
             </p>
           </div>
 
@@ -362,7 +339,7 @@ export default function SignInPage() {
             {loading ? 'Submitting…' : 'Sign In'}
           </button>
           <p className="text-xs text-center text-gray-400 pb-4">
-            By signing in you acknowledge the privacy notice above.
+            By signing in you agree Ben may follow up by text or email.
           </p>
         </div>
       </div>

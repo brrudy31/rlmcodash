@@ -48,6 +48,8 @@ const CRM_OPTIONS: { value: CrmType; label: string; description: string; docsUrl
 export default function SettingsPage() {
   const [crmType, setCrmType] = useState<CrmType>('none');
   const [apiKey, setApiKey] = useState('');
+  const [apiKeySet, setApiKeySet] = useState(false);
+  const [apiKeyHint, setApiKeyHint] = useState<string | null>(null);
   const [locationId, setLocationId] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -61,7 +63,9 @@ export default function SettingsPage() {
       .then((r) => r.json())
       .then((data) => {
         setCrmType((data.crm_type as CrmType) || 'none');
-        setApiKey(data.api_key || '');
+        setApiKey('');
+        setApiKeySet(!!data.api_key_set);
+        setApiKeyHint(data.api_key_hint || null);
         setLocationId(data.location_id || '');
         setLoading(false);
       });
@@ -100,6 +104,16 @@ export default function SettingsPage() {
         body: JSON.stringify({ crm_type: crmType, api_key: apiKey || null, location_id: locationId || null }),
       });
       if (!res.ok) throw new Error((await res.json()).error);
+      if (apiKey.trim()) {
+        setApiKeySet(true);
+        setApiKeyHint(apiKey.trim().slice(-4));
+        setApiKey('');
+      }
+      if (crmType === 'none') {
+        setApiKeySet(false);
+        setApiKeyHint(null);
+        setApiKey('');
+      }
       setStatus({ type: 'success', msg: 'CRM settings saved.' });
     } catch (e) {
       setStatus({ type: 'error', msg: String(e) });
@@ -169,10 +183,14 @@ export default function SettingsPage() {
                   type="password"
                   value={field.key === 'api_key' ? apiKey : locationId}
                   onChange={(e) => field.key === 'api_key' ? setApiKey(e.target.value) : setLocationId(e.target.value)}
-                  placeholder={field.placeholder}
+                  placeholder={field.key === 'api_key' && apiKeySet ? 'Leave blank to keep the saved token' : field.placeholder}
                   className="w-full bg-navy-900 border border-navy-600 rounded-lg px-3 py-2.5 text-white text-sm placeholder-navy-500 focus:outline-none focus:border-gold-500 font-mono"
                 />
-                <p className="text-xs text-navy-500 mt-1">{field.hint}</p>
+                <p className="text-xs text-navy-500 mt-1">
+                  {field.key === 'api_key' && apiKeySet
+                    ? `A token is saved${apiKeyHint ? ` (ending ${apiKeyHint})` : ''}. Paste a new one only to replace it.`
+                    : field.hint}
+                </p>
               </div>
             ))}
           </div>

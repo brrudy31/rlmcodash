@@ -24,7 +24,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS clients (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
-    email TEXT NOT NULL UNIQUE,
+    email TEXT UNIQUE,
     opted_out_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
@@ -247,8 +247,8 @@ const SCHEMA = `
     open_house_id INTEGER NOT NULL REFERENCES open_houses(id) ON DELETE CASCADE,
     first_name TEXT NOT NULL,
     last_name TEXT NOT NULL,
-    phone TEXT NOT NULL,
-    email TEXT NOT NULL,
+    phone TEXT,
+    email TEXT,
     has_home_to_buy INTEGER NOT NULL DEFAULT 0,
     has_home_to_sell INTEGER NOT NULL DEFAULT 0,
     is_pre_approved INTEGER NOT NULL DEFAULT 0,
@@ -322,11 +322,116 @@ export async function ensureSchema(): Promise<void> {
     'ALTER TABLE clients ADD COLUMN signin_source TEXT',
     // Google Calendar integration
     'ALTER TABLE open_houses ADD COLUMN google_event_id TEXT',
+    'ALTER TABLE open_houses ADD COLUMN walkin_represented INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE open_houses ADD COLUMN walkin_unrepresented INTEGER NOT NULL DEFAULT 0',
   ];
   for (const sql of migrations) {
     try { await db.execute(sql); } catch { /* column already exists */ }
   }
+  await relaxNullEmailsAndPhones(db);
+  await clearPlaceholderContacts(db);
   _migrated = true;
+}
+
+/** Existing databases were created with NOT NULL email/phone. Rebuild those tables so a missing email is NULL, which SQLite unique-indexes allow more than once. */
+async function relaxNullEmailsAndPhones(db: LibSQLClient): Promise<void> {
+  await rebuildIfNotNull(db, 'clients', CLIENTS_REBUILD, ['email']);
+  await rebuildIfNotNull(db, 'open_house_signins', SIGNINS_REBUILD, ['email', 'phone']);
+}
+
+const CLIENTS_REBUILD = `CREATE TABLE clients__new (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  email TEXT UNIQUE,
+  opted_out_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  phone TEXT,
+  source TEXT,
+  open_house_id INTEGER,
+  agent_name TEXT,
+  agent_phone TEXT,
+  agent_email TEXT,
+  agent_brokerage TEXT,
+  working_with_agent INTEGER NOT NULL DEFAULT 0,
+  status TEXT,
+  user_id INTEGER,
+  contact_count INTEGER NOT NULL DEFAULT 0,
+  last_contacted_at TEXT,
+  met_in_person INTEGER NOT NULL DEFAULT 0,
+  met_date TEXT,
+  homes_shown_count INTEGER NOT NULL DEFAULT 0,
+  temperature TEXT,
+  temperature_override INTEGER NOT NULL DEFAULT 0,
+  notes TEXT,
+  lead_stars INTEGER,
+  buy_timeline TEXT,
+  budget_range TEXT,
+  signin_source TEXT
+)`;
+
+const SIGNINS_REBUILD = `CREATE TABLE open_house_signins__new (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  open_house_id INTEGER NOT NULL REFERENCES open_houses(id) ON DELETE CASCADE,
+  first_name TEXT NOT NULL,
+  last_name TEXT NOT NULL,
+  phone TEXT,
+  email TEXT,
+  has_home_to_buy INTEGER NOT NULL DEFAULT 0,
+  has_home_to_sell INTEGER NOT NULL DEFAULT 0,
+  is_pre_approved INTEGER NOT NULL DEFAULT 0,
+  working_with_agent INTEGER NOT NULL DEFAULT 0,
+  agent_name TEXT,
+  agent_phone TEXT,
+  agent_email TEXT,
+  agent_brokerage TEXT,
+  ghl_contact_id TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  lead_score INTEGER NOT NULL DEFAULT 0,
+  lead_source TEXT,
+  buy_timeline TEXT,
+  budget_range TEXT
+)`;
+
+async function rebuildIfNotNull(db: LibSQLClient, table: string, createSql: string, nullableCols: string[]): Promise<void> {
+  const { rows } = await db.execute(`PRAGMA table_info(${table})`);
+  const cols = rows as unknown as { name: string; notnull: number }[];
+  const needs = nullableCols.some((name) => {
+    const col = cols.find((c) => c.name === name);
+    return col && Number(col.notnull) === 1;
+  });
+  if (!needs) return;
+
+  const newName = `${table}__new`;
+  await db.execute(`DROP TABLE IF EXISTS ${newName}`);
+  await db.execute(createSql);
+  const { rows: newInfo } = await db.execute(`PRAGMA table_info(${newName})`);
+  const newCols = new Set((newInfo as unknown as { name: string }[]).map((c) => c.name));
+  const shared = cols.map((c) => c.name).filter((name) => newCols.has(name) && /^[a-z_]+$/.test(name));
+  const list = shared.join(', ');
+  const before = await db.execute(`SELECT COUNT(*) AS n FROM ${table}`);
+  await db.execute(`INSERT INTO ${newName} (${list}) SELECT ${list} FROM ${table}`);
+  const after = await db.execute(`SELECT COUNT(*) AS n FROM ${newName}`);
+  const beforeN = Number((before.rows[0] as unknown as { n: number }).n);
+  const afterN = Number((after.rows[0] as unknown as { n: number }).n);
+  if (beforeN !== afterN) {
+    await db.execute(`DROP TABLE ${newName}`);
+    throw new Error(`Refusing to rebuild ${table}: row count ${beforeN} -> ${afterN}`);
+  }
+  // One batch so foreign_keys=OFF applies to the DROP on Turso, where each
+  // execute can land on a different connection.
+  await db.batch([
+    'PRAGMA foreign_keys = OFF',
+    `DROP TABLE ${table}`,
+    `ALTER TABLE ${newName} RENAME TO ${table}`,
+    'PRAGMA foreign_keys = ON',
+  ], 'write');
+}
+
+async function clearPlaceholderContacts(db: LibSQLClient): Promise<void> {
+  await db.execute(`UPDATE clients SET email = NULL WHERE email IS NOT NULL AND (trim(email) = '' OR lower(email) LIKE '%@placeholder.local')`);
+  await db.execute(`UPDATE clients SET phone = NULL WHERE phone IS NOT NULL AND lower(trim(phone)) IN ('', 'n/a', 'na', 'none', 'null', '-')`);
+  await db.execute(`UPDATE open_house_signins SET email = NULL WHERE email IS NOT NULL AND (trim(email) = '' OR lower(email) LIKE '%@placeholder.local')`);
+  await db.execute(`UPDATE open_house_signins SET phone = NULL WHERE phone IS NOT NULL AND lower(trim(phone)) IN ('', 'n/a', 'na', 'none', 'null', '-')`);
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────

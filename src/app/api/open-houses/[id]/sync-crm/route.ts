@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ensureSchema } from '@/lib/db';
 import { getUserIdFromRequest } from '@/lib/auth';
+import { cleanEmail, cleanPhone, isValidEmail } from '@/lib/contact-value';
 
 export const runtime = 'nodejs';
 
@@ -55,6 +56,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       ? ["--- Buyer's Agent ---", s.agent_name && `Name: ${s.agent_name}`, s.agent_brokerage && `Brokerage: ${s.agent_brokerage}`, s.agent_phone && `Phone: ${s.agent_phone}`, s.agent_email && `Email: ${s.agent_email}`].filter(Boolean).join('\n')
       : null;
 
+    const realPhone = cleanPhone(s.phone) || undefined;
+    const rawEmail = cleanEmail(s.email);
+    const realEmail = rawEmail && isValidEmail(rawEmail) ? rawEmail : undefined;
+
     try {
       let contactId: string | null = null;
 
@@ -65,8 +70,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           body: JSON.stringify({
             firstName: String(s.first_name),
             lastName: String(s.last_name),
-            phone: s.phone ? String(s.phone) : undefined,
-            email: s.email ? String(s.email) : undefined,
+            ...(realPhone && { phone: realPhone }),
+            ...(realEmail && { email: realEmail }),
             locationId: crm.location_id,
             tags,
             source: 'Open House Sign-In',
@@ -88,7 +93,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           headers: { Authorization: `Basic ${Buffer.from(`${crm.api_key}:`).toString('base64')}`, 'Content-Type': 'application/json', 'X-System': 'RLM&CO Dashboard', 'X-System-Key': String(crm.api_key) },
           body: JSON.stringify({
             source: 'Open House', type: 'Registration',
-            people: [{ firstName: String(s.first_name), lastName: String(s.last_name), emails: s.email ? [{ value: String(s.email) }] : [], phones: s.phone ? [{ value: String(s.phone) }] : [], tags }],
+            people: [{ firstName: String(s.first_name), lastName: String(s.last_name), emails: realEmail ? [{ value: realEmail }] : [], phones: realPhone ? [{ value: realPhone }] : [], tags }],
             ...(agentNote && { description: agentNote }),
           }),
         });
@@ -99,7 +104,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         const res = await fetch('https://api.hubapi.com/crm/v3/objects/contacts', {
           method: 'POST',
           headers: { Authorization: `Bearer ${crm.api_key}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ properties: { firstname: String(s.first_name), lastname: String(s.last_name), ...(s.email && { email: String(s.email) }), ...(s.phone && { phone: String(s.phone) }), hs_lead_status: 'NEW', lead_source: 'Open House' } }),
+          body: JSON.stringify({ properties: { firstname: String(s.first_name), lastname: String(s.last_name), ...(realEmail && { email: realEmail }), ...(realPhone && { phone: realPhone }), hs_lead_status: 'NEW', lead_source: 'Open House' } }),
         });
         if (res.ok) contactId = (await res.json())?.id?.toString() ?? null;
         else { const e = await res.json().catch(() => ({})); errors.push(`${s.first_name} ${s.last_name}: HubSpot ${res.status} - ${JSON.stringify(e)}`); failed++; continue; }
