@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
   Users,
+  Phone,
   ListChecks,
   Send,
   BarChart2,
@@ -26,6 +27,7 @@ const nav = [
   { label: 'Morning Briefing', href: '/dashboard/briefing', icon: Sun },
   { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
   { label: 'Contacts', href: '/dashboard/clients', icon: Users },
+  { label: 'Call', href: '/dashboard/call', icon: Phone },
   { label: 'Vendor Lists', href: '/dashboard/vendors', icon: ListChecks },
   { label: 'Send Emails', href: '/dashboard/email', icon: Send },
   { label: 'Email Tracking', href: '/dashboard/tracking', icon: BarChart2 },

@@ -3,6 +3,7 @@ import { getDb, ensureSchema } from '@/lib/db';
 import { sendEmail } from '@/lib/email';
 import { unauthorizedCron } from '@/lib/cron-auth';
 import { buildSummaryEmail, easternNow, formatClock } from '@/lib/open-house-summary';
+import { runAutoFollowUps } from '@/lib/auto-follow-up';
 
 export const runtime = 'nodejs';
 
@@ -71,5 +72,12 @@ export async function GET(request: NextRequest) {
     sent++;
   }
 
-  return NextResponse.json({ checked: true, candidates: houses.length, sent, skippedEmpty });
+  let followUp = { sent: 0, skipped: 0 };
+  try {
+    followUp = await runAutoFollowUps(date);
+  } catch (err) {
+    console.error('Automatic follow-up failed', err);
+  }
+
+  return NextResponse.json({ checked: true, candidates: houses.length, sent, skippedEmpty, followUp });
 }
