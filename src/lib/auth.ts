@@ -5,8 +5,23 @@ import { NextRequest } from 'next/server';
 export const SESSION_COOKIE_NAME = 'rlm_session';
 const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
+// Used only when NODE_ENV is not production (next dev, tests). Never used to
+// sign production cookies. Production must set SESSION_SECRET at runtime.
+const DEV_SESSION_SECRET = 'dev-only-insecure-session-secret';
+
+function getSessionSecret(): string {
+  const secret = process.env.SESSION_SECRET;
+  if (secret) return secret;
+  // Resolved when a token is signed or verified, not at import, so `next build`
+  // succeeds when SESSION_SECRET is absent. It is required only at runtime.
+  if (process.env.NODE_ENV !== 'production') return DEV_SESSION_SECRET;
+  throw new Error(
+    'SESSION_SECRET is required in production. Set it in the environment before the server handles requests.'
+  );
+}
+
 async function importKey(): Promise<CryptoKey> {
-  const secret = process.env.SESSION_SECRET || 'default-secret-change-this';
+  const secret = getSessionSecret();
   return crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(secret),
