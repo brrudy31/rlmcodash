@@ -23,7 +23,7 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
       if (res.ok) {
-        router.push('/dashboard');
+        router.push('/dashboard/briefing');
       } else {
         const data = await res.json();
         setError(data.error || 'Invalid email or password');

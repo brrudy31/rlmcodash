@@ -155,7 +155,7 @@ export default function LiveDashboardPage() {
                     </div>
                   </div>
                   <div className="text-right flex-shrink-0">
-                    <div className={`text-lg font-bold ${tier.color}`}>{s.lead_score}/6</div>
+                    <div className={`text-lg font-bold ${tier.color}`}>{s.lead_score}/8</div>
                     <p className="text-navy-600 text-xs">{timeAgo(s.created_at)}</p>
                   </div>
                 </div>

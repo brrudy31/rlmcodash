@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ensureSchema } from '@/lib/db';
 import { sendEmail } from '@/lib/email';
 import { unauthorizedCron } from '@/lib/cron-auth';
+import { followUpStatus } from '@/lib/follow-up';
 
 export const runtime = 'nodejs';
 
@@ -50,32 +51,20 @@ export async function GET(request: NextRequest) {
     const pendingItems = todayItems.filter((i) => !i.completion_id);
     const doneItems = todayItems.filter((i) => i.completion_id);
 
-    // ── Contacts needing follow-up ────────────────────────────────────────────
-    const sevenDaysAgo = new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0];
-    const { rows: followUps } = await db.execute({
-      sql: `SELECT name, phone, lead_stars, last_contacted_at, contact_count
+    const { rows: contactRows } = await db.execute({
+      sql: `SELECT name, phone, lead_stars, last_contacted_at, contact_count, status, source, working_with_agent
             FROM clients
-            WHERE user_id = ?
-              AND status != 'lost' AND (status IS NULL OR status != 'lost')
-              AND lead_stars >= 2
-              AND (last_contacted_at IS NULL OR last_contacted_at < ?)
-            ORDER BY lead_stars DESC, last_contacted_at ASC
-            LIMIT 10`,
-      args: [userId, sevenDaysAgo + 'T00:00:00'],
-    });
-
-    // ── Contacts with no contact at all ──────────────────────────────────────
-    const { rows: neverContacted } = await db.execute({
-      sql: `SELECT name, phone, lead_stars
-            FROM clients
-            WHERE user_id = ?
-              AND (status IS NULL OR status != 'lost')
-              AND lead_stars >= 3
-              AND contact_count = 0
-            ORDER BY lead_stars DESC
-            LIMIT 5`,
+            WHERE user_id = ?`,
       args: [userId],
     });
+    const due = (contactRows as any[])
+      .map((c) => {
+        const normalized = { ...c, contact_count: Number(c.contact_count ?? 0), lead_stars: c.lead_stars == null ? null : Number(c.lead_stars) };
+        return { ...normalized, follow: followUpStatus(normalized) };
+      })
+      .filter((c) => c.follow && (c.follow.tone === 'now' || c.follow.tone === 'soon'));
+    const followUps = due.filter((c) => c.contact_count > 0).slice(0, 10);
+    const neverContacted = due.filter((c) => !c.contact_count).slice(0, 10);
 
     if (pendingItems.length === 0 && followUps.length === 0 && neverContacted.length === 0) continue;
 
@@ -105,7 +94,7 @@ export async function GET(request: NextRequest) {
       <h2 style="font-size:16px;font-weight:700;color:#0c2749;margin:24px 0 12px;">
         📞 Follow-Up Needed (${followUps.length} contacts)
       </h2>
-      <p style="font-size:12px;color:#888;margin-bottom:10px;">These leads haven't been contacted in 7+ days</p>
+      <p style="font-size:12px;color:#888;margin-bottom:10px;">Due on the same cadence as the contacts page (5★ daily through 2★ every two weeks). New unrepresented visitors are included before they have a star rating.</p>
       <table width="100%" cellpadding="0" cellspacing="0">
         ${(followUps as any[]).map((c) => {
           const lastContact = c.last_contacted_at

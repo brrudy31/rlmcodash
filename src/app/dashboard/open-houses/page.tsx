@@ -314,7 +314,36 @@ export default function OpenHousesPage() {
         </div>
       </div>
 
-      <div className="bg-navy-800 rounded-xl border border-navy-700 overflow-hidden">
+      <div className="lg:hidden space-y-3 mb-4">
+        {sorted.length === 0 && <p className="text-center py-12 text-navy-500 text-sm">No open houses logged yet.</p>}
+        {sorted.map((h) => (
+          <div key={h.id} className="bg-navy-800 border border-navy-700 rounded-xl p-4">
+            <p className="text-white font-semibold">{h.address}</p>
+            <p className="text-navy-400 text-sm mt-1">
+              {new Date(h.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+              {h.start_time ? ` · ${formatTime(h.start_time)}` : ''}
+              {h.end_time ? `–${formatTime(h.end_time)}` : ''}
+            </p>
+            <p className="text-navy-300 text-sm mt-2">{h.total_attendees} total · {h.unrepresented_buyers} unrepresented · {h.represented_buyers} represented</p>
+            <div className="grid grid-cols-2 gap-2 mt-3">
+              <button onClick={() => setQrHouse(h)} className="flex items-center justify-center gap-1.5 border border-navy-600 rounded-lg py-2 text-sm text-gold-400">
+                <QrCode className="w-4 h-4" /> QR code
+              </button>
+              <button onClick={() => router.push(`/dashboard/open-houses/${h.id}/live`)} className="flex items-center justify-center gap-1.5 border border-navy-600 rounded-lg py-2 text-sm text-green-400">
+                <Radio className="w-4 h-4" /> Live
+              </button>
+              <button onClick={() => openSignins(h)} className="flex items-center justify-center gap-1.5 border border-navy-600 rounded-lg py-2 text-sm text-white">
+                <Users className="w-4 h-4" /> Sign-ins
+              </button>
+              <button onClick={() => sendSummary(h)} disabled={sendingSummary === h.id} className="flex items-center justify-center gap-1.5 border border-navy-600 rounded-lg py-2 text-sm text-white disabled:opacity-40">
+                <Mail className="w-4 h-4" /> Summary
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="hidden lg:block bg-navy-800 rounded-xl border border-navy-700 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
