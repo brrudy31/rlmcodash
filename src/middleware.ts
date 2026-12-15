@@ -10,6 +10,7 @@ const PUBLIC_PATHS = [
   '/api/email/webhook',
   '/api/signin',
   '/signin',
+  // Route removed. Still skipped by auth so a request 404s instead of 401.
   '/api/debug-env',
   '/signup',
   '/api/auth/signup',
