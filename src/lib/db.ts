@@ -324,6 +324,7 @@ export async function ensureSchema(): Promise<void> {
     'ALTER TABLE open_houses ADD COLUMN google_event_id TEXT',
     'ALTER TABLE open_houses ADD COLUMN walkin_represented INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE open_houses ADD COLUMN walkin_unrepresented INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE user_settings ADD COLUMN auto_followup INTEGER NOT NULL DEFAULT 0',
   ];
   for (const sql of migrations) {
     try { await db.execute(sql); } catch { /* column already exists */ }

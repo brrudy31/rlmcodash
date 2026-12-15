@@ -55,6 +55,7 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
   const [coldLeadDays, setColdLeadDays] = useState(7);
+  const [autoFollowup, setAutoFollowup] = useState(false);
   const [savingBriefing, setSavingBriefing] = useState(false);
   const [briefingStatus, setBriefingStatus] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
 
@@ -71,7 +72,10 @@ export default function SettingsPage() {
       });
     fetch('/api/settings/briefing')
       .then((r) => r.json())
-      .then((data) => setColdLeadDays(data.cold_lead_days ?? 7));
+      .then((data) => {
+        setColdLeadDays(data.cold_lead_days ?? 7);
+        setAutoFollowup(!!data.auto_followup);
+      });
   }, []);
 
   async function saveBriefing() {
@@ -81,7 +85,7 @@ export default function SettingsPage() {
       const res = await fetch('/api/settings/briefing', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cold_lead_days: coldLeadDays }),
+        body: JSON.stringify({ cold_lead_days: coldLeadDays, auto_followup: autoFollowup }),
       });
       if (!res.ok) throw new Error('Failed to save');
       setBriefingStatus({ type: 'success', msg: 'Briefing settings saved.' });
@@ -250,6 +254,18 @@ export default function SettingsPage() {
             <span className="text-navy-400 text-sm">days without contact</span>
           </div>
         </div>
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={autoFollowup}
+            onChange={(e) => setAutoFollowup(e.target.checked)}
+            className="mt-1"
+          />
+          <span>
+            <span className="block text-sm font-medium text-white">Automatically text unrepresented visitors</span>
+            <span className="block text-xs text-navy-500 mt-1">Off by default. When on, HighLevel sends a text the day they visit, two days later, and a week later. Represented, lost, and converted leads are skipped. The Text and Email buttons always send when you click them.</span>
+          </span>
+        </label>
 
         {briefingStatus && (
           <div className={`flex items-center gap-2 text-sm rounded-lg px-4 py-3 ${

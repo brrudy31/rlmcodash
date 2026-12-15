@@ -65,6 +65,8 @@ export default function OpenHousesPage() {
   const [gcalConnected, setGcalConnected] = useState<boolean | null>(null);
   const [gcalConfigured, setGcalConfigured] = useState(false);
   const [gcalBanner, setGcalBanner] = useState<'connected' | 'error' | null>(null);
+  const [followBusy, setFollowBusy] = useState<string | null>(null);
+  const [followNote, setFollowNote] = useState('');
 
   async function load() {
     const data = await fetch('/api/open-houses').then((r) => r.json());
@@ -732,6 +734,31 @@ export default function OpenHousesPage() {
                           </div>
                         )}
                         <p className="text-navy-500 text-xs mt-1.5">{new Date(s.created_at).toLocaleString()}</p>
+                        {!s.working_with_agent && (
+                          <div className="flex gap-2 mt-2">
+                            {(['sms', 'email'] as const).map((channel) => (
+                              <button
+                                key={channel}
+                                disabled={followBusy === `${s.id}:${channel}`}
+                                onClick={async () => {
+                                  setFollowBusy(`${s.id}:${channel}`);
+                                  setFollowNote('');
+                                  const res = await fetch('/api/follow-up', {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ signinId: s.id, channel, step: 'manual' }),
+                                  });
+                                  const data = await res.json().catch(() => ({}));
+                                  setFollowBusy(null);
+                                  setFollowNote(res.ok ? `Sent to ${s.first_name}: ${data.preview}` : (data.error || 'Could not send'));
+                                }}
+                                className="text-xs font-semibold border border-navy-500 rounded-lg px-2.5 py-1 text-white hover:border-gold-500 disabled:opacity-40"
+                              >
+                                {followBusy === `${s.id}:${channel}` ? 'Sending…' : channel === 'sms' ? 'Text' : 'Email'}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -807,6 +834,9 @@ export default function OpenHousesPage() {
               </div>
             )}
 
+            {followNote && (
+              <p className="mt-3 text-sm text-navy-200">{followNote}</p>
+            )}
             {syncResult && (
               <div className={`mt-4 rounded-lg px-4 py-3 text-sm ${syncResult.failed > 0 ? 'bg-red-900/30 border border-red-700 text-red-300' : 'bg-green-900/30 border border-green-700 text-green-300'}`}>
                 {syncResult.errors.length > 0 && syncResult.synced === 0
