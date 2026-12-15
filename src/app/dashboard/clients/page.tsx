@@ -220,7 +220,7 @@ export default function ContactsPage() {
   // Filter by search + source tab
   const filtered = activeContacts.filter((c) => {
     const matchesSearch = c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.email.toLowerCase().includes(search.toLowerCase()) ||
+      (c.email || '').toLowerCase().includes(search.toLowerCase()) ||
       (c.phone || '').includes(search);
     if (!matchesSearch) return false;
     if (sourceFilter === 'All') return true;
@@ -309,7 +309,7 @@ export default function ContactsPage() {
               )}
             </div>
             <div className="flex items-center gap-3 mt-0.5 flex-wrap">
-              <p className="text-navy-400 text-xs">{c.email}</p>
+              {c.email && <p className="text-navy-400 text-xs">{c.email}</p>}
               {c.phone && <p className="text-navy-400 text-xs">{c.phone}</p>}
               {c.contact_count > 0 && (
                 <p className="text-navy-500 text-xs">{c.contact_count} contact{c.contact_count !== 1 ? 's' : ''}{c.last_contacted_at ? ` · last ${timeAgo(c.last_contacted_at)}` : ''}</p>

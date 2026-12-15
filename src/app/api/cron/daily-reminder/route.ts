@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ensureSchema } from '@/lib/db';
 import { sendEmail } from '@/lib/email';
+import { unauthorizedCron } from '@/lib/cron-auth';
 
 export const runtime = 'nodejs';
 
 export async function GET(request: NextRequest) {
-  const auth = request.headers.get('authorization');
-  if (process.env.CRON_SECRET && auth !== `Bearer ${process.env.CRON_SECRET}`) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const denied = unauthorizedCron(request);
+  if (denied) return denied;
 
   await ensureSchema();
   const db = getDb();

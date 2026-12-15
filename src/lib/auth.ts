@@ -99,3 +99,24 @@ export async function getUserIdFromRequest(request: NextRequest): Promise<number
   const result = await parseSessionToken(token);
   return result?.userId ?? null;
 }
+
+export async function signPayload(payload: string): Promise<string> {
+  const key = await importKey();
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
+  return toHex(sig);
+}
+
+export async function verifyPayload(payload: string, sigHex: string): Promise<boolean> {
+  try {
+    if (!/^[0-9a-f]+$/i.test(sigHex) || sigHex.length % 2 !== 0) return false;
+    const key = await importKey();
+    return await crypto.subtle.verify(
+      'HMAC',
+      key,
+      fromHex(sigHex).buffer as ArrayBuffer,
+      new TextEncoder().encode(payload)
+    );
+  } catch {
+    return false;
+  }
+}

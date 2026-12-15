@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { allowedListingUrl, fetchListingHtml, listingKind } from '@/lib/listing-url';
 
 export const runtime = 'nodejs';
 
@@ -104,37 +105,25 @@ function parseZillow(html: string) {
 // ── Route handler ─────────────────────────────────────────────────────────────
 export async function POST(request: NextRequest) {
   const { url } = await request.json();
-  const urlStr = String(url ?? '');
+  const listingUrl = allowedListingUrl(String(url ?? ''));
 
-  const isProspects = urlStr.includes('prospects.com');
-  const isZillow = urlStr.includes('zillow.com');
-
-  if (!isProspects && !isZillow) {
+  if (!listingUrl) {
     return NextResponse.json(
-      { error: 'Please paste a Zillow or MLS Prospects listing URL' },
+      { error: 'Paste an https link on zillow.com or prospects.com' },
       { status: 400 },
     );
   }
 
   let html: string;
   try {
-    const res = await fetch(urlStr, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
-        Connection: 'keep-alive',
-        'Upgrade-Insecure-Requests': '1',
-      },
-      redirect: 'follow',
-    });
-    if (!res.ok) {
+    const fetched = await fetchListingHtml(listingUrl);
+    if (!fetched.ok) {
       return NextResponse.json(
-        { error: `Site returned ${res.status}. Try again or enter details manually.` },
+        { error: fetched.status === 400 ? 'That link redirected off the listing site.' : `Site returned ${fetched.status}. Try again or enter details manually.` },
         { status: 422 },
       );
     }
-    html = await res.text();
+    html = fetched.html;
   } catch {
     return NextResponse.json(
       { error: 'Could not reach that URL. Check the link and try again.' },
@@ -142,7 +131,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const result = isProspects ? parseProspects(html) : parseZillow(html);
+  const result = listingKind(listingUrl) === 'prospects' ? parseProspects(html) : parseZillow(html);
 
   if (!result) {
     return NextResponse.json(

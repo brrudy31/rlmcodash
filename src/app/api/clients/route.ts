@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ensureSchema } from '@/lib/db';
 import { getUserIdFromRequest } from '@/lib/auth';
+import { cleanEmail, isValidEmail } from '@/lib/contact-value';
 
 export async function GET(request: NextRequest) {
   const userId = await getUserIdFromRequest(request);
@@ -20,7 +21,10 @@ export async function POST(request: NextRequest) {
   }
   await ensureSchema();
   const db = getDb();
-  const resolvedEmail = email?.trim().toLowerCase() || `noemail_${Date.now()}@placeholder.local`;
+  const resolvedEmail = cleanEmail(email);
+  if (typeof email === 'string' && email.trim() && (!resolvedEmail || !isValidEmail(resolvedEmail))) {
+    return NextResponse.json({ error: 'Enter a valid email or leave it blank' }, { status: 400 });
+  }
   try {
     const result = await db.execute({
       sql: 'INSERT INTO clients (name, email, phone, open_house_id, source, user_id) VALUES (?, ?, ?, ?, ?, ?)',

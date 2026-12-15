@@ -25,7 +25,7 @@ interface SignIn {
 
 const emptyForm = {
   date: '', address: '', neighborhood: '', city: '', start_time: '', end_time: '',
-  total_attendees: '', neighbors: '', represented_buyers: '', unrepresented_buyers: '', notes: '',
+  neighbors: '', walkin_represented: '', walkin_unrepresented: '', notes: '',
   price: '', beds: '', baths: '', sqft: '', description: '', list_date: '',
 };
 
@@ -139,8 +139,9 @@ export default function OpenHousesPage() {
     setForm({
       date: h.date, address: h.address, neighborhood: h.neighborhood || '',
       city: h.city, start_time: h.start_time || '', end_time: h.end_time || '',
-      total_attendees: String(h.total_attendees), neighbors: String(h.neighbors),
-      represented_buyers: String(h.represented_buyers), unrepresented_buyers: String(h.unrepresented_buyers),
+      neighbors: String(h.neighbors),
+      walkin_represented: String((h as OpenHouse & { walkin_represented?: number }).walkin_represented ?? 0),
+      walkin_unrepresented: String((h as OpenHouse & { walkin_unrepresented?: number }).walkin_unrepresented ?? 0),
       notes: h.notes || '',
       price: hh.price ? String(hh.price) : '',
       beds: hh.beds ? String(hh.beds) : '',
@@ -158,10 +159,9 @@ export default function OpenHousesPage() {
     const method = modal === 'edit' ? 'PUT' : 'POST';
     const payload = {
       ...form,
-      total_attendees: Number(form.total_attendees) || 0,
       neighbors: Number(form.neighbors) || 0,
-      represented_buyers: Number(form.represented_buyers) || 0,
-      unrepresented_buyers: Number(form.unrepresented_buyers) || 0,
+      walkin_represented: Number(form.walkin_represented) || 0,
+      walkin_unrepresented: Number(form.walkin_unrepresented) || 0,
       price: form.price ? Number(form.price) : null,
       beds: form.beds ? Number(form.beds) : null,
       baths: form.baths ? Number(form.baths) : null,
@@ -430,12 +430,16 @@ export default function OpenHousesPage() {
                 onChange={(e) => f('end_time', e.target.value)}
                 className="w-full bg-navy-750 border border-navy-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-gold-500 text-sm"
               />
-              <p className="text-xs text-navy-500 mt-1">Summary email sends automatically when this time passes.</p>
+              <p className="text-xs text-navy-500 mt-1">Summary email sends automatically when this time passes. Tablet sign-ins are counted on their own. Walk-in numbers below are only for people who did not use the form, and they stay put.</p>
             </div>
-            {(['total_attendees', 'neighbors', 'represented_buyers', 'unrepresented_buyers'] as const).map((key) => (
+            {([
+              ['neighbors', 'Neighbors (did not use the sign-in)'],
+              ['walkin_represented', 'Walk-in represented buyers'],
+              ['walkin_unrepresented', 'Walk-in unrepresented buyers'],
+            ] as const).map(([key, label]) => (
               <div key={key}>
                 <label className="block text-xs font-medium text-navy-400 mb-1.5">
-                  {key === 'total_attendees' ? 'Total Attendees' : key === 'neighbors' ? 'Neighbors' : key === 'represented_buyers' ? 'Represented Buyers' : 'Unrepresented Buyers'}
+                  {label}
                 </label>
                 <input
                   type="number"

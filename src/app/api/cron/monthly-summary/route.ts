@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { getDb, ensureSchema } from '@/lib/db';
+import { unauthorizedCron } from '@/lib/cron-auth';
 
 export const runtime = 'nodejs';
 
 // Vercel cron calls this with GET; protect with CRON_SECRET
 export async function GET(request: NextRequest) {
-  const auth = request.headers.get('authorization');
-  if (process.env.CRON_SECRET && auth !== `Bearer ${process.env.CRON_SECRET}`) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const denied = unauthorizedCron(request);
+  if (denied) return denied;
 
   await ensureSchema();
   const db = getDb();

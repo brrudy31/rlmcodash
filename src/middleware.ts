@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validateSessionToken, SESSION_COOKIE_NAME } from '@/lib/auth';
+import { cronAuthorized } from '@/lib/cron-auth';
 
 const PUBLIC_PATHS = [
   '/',
@@ -23,6 +24,16 @@ const PUBLIC_PATHS = [
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Vercel cron calls these with Authorization: Bearer $CRON_SECRET and no session cookie.
+  if (pathname.startsWith('/api/cron/')) {
+    if (cronAuthorized(request)) return NextResponse.next();
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  // The morning cron posts here with the same bearer. A browser session still works below.
+  if (pathname === '/api/briefing' && request.method === 'POST' && cronAuthorized(request)) {
+    return NextResponse.next();
+  }
 
   const isPublic = PUBLIC_PATHS.some(
     (p) => pathname === p || pathname.startsWith(p + '/') || pathname.startsWith(p + '?')

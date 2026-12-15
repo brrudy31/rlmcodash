@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getUserIdFromRequest } from '@/lib/auth';
+import { cronAuthorized } from '@/lib/cron-auth';
 import { getDb, ensureSchema } from '@/lib/db';
 import { getValidAccessToken } from '@/lib/google-calendar';
 import { getUnreadEmails } from '@/lib/gmail';
@@ -157,8 +158,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   // Used by the cron job — accepts CRON_SECRET header
-  const auth = request.headers.get('authorization');
-  if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!cronAuthorized(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

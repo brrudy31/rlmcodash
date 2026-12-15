@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ensureSchema } from '@/lib/db';
+import { OAUTH_NONCE_COOKIE, readOAuthState } from '@/lib/oauth-state';
 
 export const runtime = 'nodejs';
 
@@ -16,7 +17,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${dashUrl}?gcal=error`);
   }
 
-  const userId = parseInt(state, 10);
+  const userId = await readOAuthState(state, request.cookies.get(OAUTH_NONCE_COOKIE)?.value);
   if (!userId) return NextResponse.redirect(`${dashUrl}?gcal=error`);
 
   const redirectUri = `${appUrl}/api/google-calendar/callback`;
@@ -55,5 +56,7 @@ export async function GET(request: NextRequest) {
     args: [userId, access_token, refresh_token, expiresAt],
   });
 
-  return NextResponse.redirect(`${dashUrl}?gcal=connected`);
+  const response = NextResponse.redirect(`${dashUrl}?gcal=connected`);
+  response.cookies.set(OAUTH_NONCE_COOKIE, '', { httpOnly: true, path: '/', maxAge: 0 });
+  return response;
 }
